@@ -18,6 +18,11 @@ jobs:
       - name: Buat app (dilewati jika sudah ada)
         run: flyctl apps create ubuntu-me || true
 
+      - name: Buat volume (dilewati jika sudah ada)
+        run: |
+          flyctl volumes list -a ubuntu-me | grep -q vps_data || \
+          flyctl volumes create vps_data --size 30 --region sin --yes -a ubuntu-me
+
       - name: Set root password
         run: flyctl secrets set ROOT_PASSWORD="$ROOT_PASSWORD" --stage -a ubuntu-me
         env:
