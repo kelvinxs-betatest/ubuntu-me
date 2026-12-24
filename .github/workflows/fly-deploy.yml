@@ -1,0 +1,29 @@
+name: Fly Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    concurrency: deploy-group
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Buat app (dilewati jika sudah ada)
+        run: flyctl apps create ubuntu-saya || true
+
+      - name: Set public key
+        run: flyctl secrets set SSH_PUBKEY="${{ secrets.SSH_PUBKEY }}" --stage -a ubuntu-saya
+
+      - name: Alokasi IP (sekali saja)
+        run: |
+          flyctl ips list -a ubuntu-saya | grep -q v6 || flyctl ips allocate-v6 -a ubuntu-saya
+
+      - name: Deploy
+        run: flyctl deploy --remote-only --ha=false
