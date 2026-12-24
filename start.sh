@@ -1,9 +1,17 @@
 #!/bin/bash
-mkdir -p /run/sshd /var/lib/containerd
+mkdir -p /run/sshd /var/lib/docker /var/lib/containerd
+
+# Matikan unit yang bikin boot macet
+mkdir -p /etc/systemd/system
+ln -sf /dev/null /etc/systemd/system/serial-getty@ttyS0.service
+ln -sf /dev/null /etc/systemd/system/systemd-binfmt.service
+
+DRIVER=vfs
 
 # ---------- Volume permanen ----------
 if mountpoint -q /data; then
   mkdir -p /data/docker /data/containerd /data/root /data/home /data/ssh
+  mkdir -p /data/.t/l /data/.t/u /data/.t/w /data/.t/m
 
   # Isi awal (hanya pertama kali)
   [ -z "$(ls -A /data/root)" ] && cp -a /root/. /data/root/
@@ -21,15 +29,22 @@ if mountpoint -q /data; then
     ssh-keygen -A
     cp -a /etc/ssh/ssh_host_* /data/ssh/
   fi
+
+  # overlay2 hanya dipakai kalau Docker benar-benar di volume dan tes lolos
+  if mountpoint -q /var/lib/docker && \
+     mount -t overlay overlay \
+       -o lowerdir=/data/.t/l,upperdir=/data/.t/u,workdir=/data/.t/w /data/.t/m 2>/dev/null; then
+    umount /data/.t/m
+    DRIVER=overlay2
+  fi
 else
   echo "PERINGATAN: /data bukan volume, data tidak permanen"
   ssh-keygen -A
 fi
 
-# ---------- Docker: pakai vfs (overlay2 ditolak kernel Fly) ----------
-printf '{"storage-driver":"vfs","features":{"containerd-snapshotter":false}}\n' \
+printf '{"storage-driver":"%s","features":{"containerd-snapshotter":false}}\n' "$DRIVER" \
   > /etc/docker/daemon.json
-echo "Docker storage driver: vfs"
+echo "Docker storage driver: $DRIVER"
 
 # ---------- Password root ----------
 if [ -n "$ROOT_PASSWORD" ]; then
