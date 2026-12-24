@@ -1,42 +1,66 @@
 #!/bin/bash
-mkdir -p /run/sshd
-ssh-keygen -A
+mkdir -p /run/sshd /var/lib/containerd /data/.t/l /data/.t/u /data/.t/w /data/.t/m
 
-if [ -n "$ROOT_PASSWORD" ]; then
-  echo "root:${ROOT_PASSWORD}" | chpasswd
+# ---------- Volume permanen ----------
+if mountpoint -q /data; then
+  mkdir -p /data/docker /data/containerd /data/root /data/home /data/ssh
+
+  # Isi awal (hanya pertama kali)
+  [ -z "$(ls -A /data/root)" ] && cp -a /root/. /data/root/
+  [ -z "$(ls -A /data/home)" ] && cp -a /home/. /data/home/
+
+  mount --bind /data/docker /var/lib/docker
+  mount --bind /data/containerd /var/lib/containerd
+  mount --bind /data/root /root
+  mount --bind /data/home /home
+
+  # Host key SSH tetap sama setelah deploy ulang
+  if ls /data/ssh/ssh_host_* >/dev/null 2>&1; then
+    cp -a /data/ssh/ssh_host_* /etc/ssh/
+  else
+    ssh-keygen -A
+    cp -a /etc/ssh/ssh_host_* /data/ssh/
+  fi
+else
+  echo "PERINGATAN: /data bukan volume, data tidak permanen"
+  ssh-keygen -A
 fi
 
-# Mulai SSH utama dulu (cadangan akses, port 2200 -> luar 2222)
-/usr/sbin/sshd -p 2200 -E /var/log/sshd-host.log
+# ---------- Pilih storage driver Docker ----------
+DRIVER=vfs
+if mount -t overlay overlay \
+  -o lowerdir=/data/.t/l,upperdir=/data/.t/u,workdir=/data/.t/w /data/.t/m 2>/dev/null; then
+  umount /data/.t/m
+  DRIVER=overlay2
+fi
+printf '{"storage-driver":"%s","features":{"containerd-snapshotter":false}}\n' "$DRIVER" \
+  > /etc/docker/daemon.json
+echo "Docker storage driver: $DRIVER"
 
-# cgroup v2 untuk container systemd
-mountpoint -q /sys/fs/cgroup || mount -t cgroup2 none /sys/fs/cgroup
+# ---------- Password root ----------
+if [ -n "$ROOT_PASSWORD" ]; then
+  echo "root:${ROOT_PASSWORD}" | chpasswd
+else
+  echo "PERINGATAN: ROOT_PASSWORD kosong"
+fi
 
-# Jalankan Docker tanpa iptables/bridge (container pakai jaringan host)
-dockerd --iptables=false --bridge=none > /var/log/dockerd.log 2>&1 &
-for i in $(seq 1 30); do
-  docker info >/dev/null 2>&1 && break
+# ---------- Jalankan systemd di PID namespace sendiri ----------
+unshare --pid --fork --kill-child --mount-proc /sbin/init &
+INIT_PID=$!
+
+for i in $(seq 1 90); do
+  if ss -ltn | grep -q ':2200 '; then
+    echo "systemd aktif, sshd berjalan"
+    wait $INIT_PID
+    echo "systemd berhenti, Machine akan restart"
+    exit 1
+  fi
+  kill -0 $INIT_PID 2>/dev/null || break
   sleep 1
 done
 
-# Buat container systemd sekali saja (datanya tersimpan di volume)
-if ! docker ps -a --format '{{.Names}}' | grep -qx vps; then
-  docker run -d --name vps --privileged --network host --cgroupns=host \
-    -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
-    --tmpfs /run --tmpfs /run/lock --tmpfs /tmp \
-    jrei/systemd-ubuntu:24.04
-  sleep 5
-  docker exec vps bash -c "apt-get update && apt-get install -y openssh-server sudo curl nano git htop \
-    && printf 'Port 2201\nPasswordAuthentication yes\nPermitRootLogin yes\nUsePAM yes\n' > /etc/ssh/sshd_config.d/00-vps.conf \
-    && systemctl mask ssh.socket && systemctl enable ssh.service"
-fi
-
-docker start vps
-sleep 5
-if [ -n "$ROOT_PASSWORD" ]; then
-  echo "root:${ROOT_PASSWORD}" | docker exec -i vps chpasswd
-fi
-docker exec vps systemctl restart ssh
-
-# Jaga proses utama tetap hidup
-exec tail -f /var/log/dockerd.log
+# ---------- Cadangan: systemd gagal, SSH tetap hidup ----------
+echo "systemd gagal, pakai sshd langsung"
+kill $INIT_PID 2>/dev/null
+sleep 2
+exec /usr/sbin/sshd -D -e -p 2200
