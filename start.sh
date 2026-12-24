@@ -1,28 +1,32 @@
 #!/bin/bash
-if [ -z "$ROOT_PASSWORD" ]; then
-  echo "ROOT_PASSWORD kosong, berhenti"; sleep 30; exit 1
-fi
-echo "root:${ROOT_PASSWORD}" | chpasswd
-
-mkdir -p /root/.ssh
-cat > /root/.ssh/authorized_keys <<'EOF'
-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF06BeLVmEbDaTXExL8PMdjHlfjMko9w2l0tOT/TmpHJ
-EOF
-chmod 700 /root/.ssh
-chmod 600 /root/.ssh/authorized_keys
-
+mkdir -p /run/sshd
 ssh-keygen -A
 
-# Coba jalankan systemd di PID namespace sendiri
-unshare --pid --fork --mount-proc /sbin/init &
-INIT_PID=$!
-
-# Tunggu, lalu cek apakah port 22 sudah aktif
-sleep 20
-if ! ss -ltn | grep -q ':22 '; then
-  echo "systemd gagal, pakai sshd langsung"
-  kill $INIT_PID 2>/dev/null
-  exec /usr/sbin/sshd -D -e
+if [ -n "$ROOT_PASSWORD" ]; then
+  echo "root:${ROOT_PASSWORD}" | chpasswd
+else
+  echo "PERINGATAN: ROOT_PASSWORD kosong"
 fi
 
-wait $INIT_PID
+# Jalankan systemd di PID namespace sendiri
+unshare --pid --fork --kill-child --mount-proc /sbin/init &
+INIT_PID=$!
+
+# Tunggu sampai sshd (dijalankan systemd) aktif di port 2200, maksimal 60 detik
+for i in $(seq 1 60); do
+  if ss -ltn | grep -q ':2200 '; then
+    echo "systemd aktif, sshd berjalan"
+    wait $INIT_PID
+    break
+  fi
+  if ! kill -0 $INIT_PID 2>/dev/null; then
+    break
+  fi
+  sleep 1
+done
+
+# Cadangan: kalau systemd gagal atau berhenti, jalankan sshd langsung
+echo "systemd gagal, pakai sshd langsung"
+kill $INIT_PID 2>/dev/null
+sleep 2
+exec /usr/sbin/sshd -D -e -p 2200
