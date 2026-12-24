@@ -1,9 +1,9 @@
-app = "ubuntu-saya"
+app = "ubuntu-me"
 primary_region = "sin"
 
 [[vm]]
-  size = "shared-cpu-1x"
-  memory = "1gb"
+  size = "performance-16x"
+  memory = "32gb"
 
 [[services]]
   protocol = "tcp"
