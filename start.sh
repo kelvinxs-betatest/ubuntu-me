@@ -1,5 +1,5 @@
 #!/bin/bash
-mkdir -p /run/sshd /var/lib/containerd /data/.t/l /data/.t/u /data/.t/w /data/.t/m
+mkdir -p /run/sshd /var/lib/containerd
 
 # ---------- Volume permanen ----------
 if mountpoint -q /data; then
@@ -26,16 +26,10 @@ else
   ssh-keygen -A
 fi
 
-# ---------- Pilih storage driver Docker ----------
-DRIVER=vfs
-if mount -t overlay overlay \
-  -o lowerdir=/data/.t/l,upperdir=/data/.t/u,workdir=/data/.t/w /data/.t/m 2>/dev/null; then
-  umount /data/.t/m
-  DRIVER=overlay2
-fi
-printf '{"storage-driver":"%s","features":{"containerd-snapshotter":false}}\n' "$DRIVER" \
+# ---------- Docker: pakai vfs (overlay2 ditolak kernel Fly) ----------
+printf '{"storage-driver":"vfs","features":{"containerd-snapshotter":false}}\n' \
   > /etc/docker/daemon.json
-echo "Docker storage driver: $DRIVER"
+echo "Docker storage driver: vfs"
 
 # ---------- Password root ----------
 if [ -n "$ROOT_PASSWORD" ]; then
