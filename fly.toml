@@ -7,7 +7,7 @@ primary_region = "sin"
 
 [mounts]
   source = "vps_data"
-  destination = "/var/lib/docker"
+  destination = "/data"
 
 [[services]]
   protocol = "tcp"
@@ -18,13 +18,3 @@ primary_region = "sin"
 
   [[services.ports]]
     port = 2222
-
-[[services]]
-  protocol = "tcp"
-  internal_port = 2201
-  auto_stop_machines = "off"
-  auto_start_machines = true
-  min_machines_running = 1
-
-  [[services.ports]]
-    port = 2223
