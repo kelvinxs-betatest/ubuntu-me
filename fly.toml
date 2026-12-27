@@ -2,8 +2,8 @@ app = "ubuntu-me"
 primary_region = "sin"
 
 [[vm]]
-  size = "performance-8x"
-  memory = "16gb"
+  size = "performance-4x"
+  memory = "8gb"
 
 [mounts]
   source = "vps_data"
