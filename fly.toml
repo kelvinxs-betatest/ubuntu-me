@@ -3,7 +3,7 @@ primary_region = "sin"
 
 [[vm]]
   size = "performance-16x"
-  memory = "128gb"
+  memory = "32gb"
 
 [mounts]
   source = "vps_data"
